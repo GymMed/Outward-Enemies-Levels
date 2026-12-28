@@ -109,6 +109,22 @@ namespace OutwardEnemiesLevels.Services
             return Cache.TryGetValue(enemyUid, out data) && data != null;
         }
 
+        public static IReadOnlyList<EnemyLevelData> GetEntries(string characterUid, string sceneName)
+        {
+            LoadForCharacterScene(characterUid, sceneName);
+            if (!string.Equals(_loadedCharacterUid, characterUid, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(_loadedSceneName, sceneName ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+                return Array.Empty<EnemyLevelData>();
+
+            List<EnemyLevelData> list = new List<EnemyLevelData>(Cache.Count);
+            foreach (var kv in Cache)
+            {
+                if (kv.Value != null)
+                    list.Add(kv.Value);
+            }
+            return list;
+        }
+
         public static void SetAndSave(EnemyLevelData data)
         {
             if (data == null || string.IsNullOrEmpty(data.EnemyUid))

@@ -17,7 +17,8 @@ namespace OutwardEnemiesLevels
 {
     [BepInPlugin(GUID, NAME, VERSION)]
     [BepInDependency(SideLoader.SL.GUID, BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency("gymmed.outward_mods_communicator", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(OutwardModsCommunicator.OMC.GUID, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("gymmed.loot_manager", BepInDependency.DependencyFlags.SoftDependency)]
     public class OutwardEnemiesLevelsPlugin : BaseUnityPlugin
     {
         public const string GUID = "gymmed.outward_enemies_levels";
@@ -64,7 +65,7 @@ namespace OutwardEnemiesLevels
                 string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
                 LogMessage($"Scene loaded: {scene}. Loading scene enemy levels and scanning.");
                 SceneLevelPersistenceService.LoadForCurrentCharacterSceneIfNeeded();
-                StartCoroutine(ScanRoutine());
+                StartCoroutine(SceneLoadApplyRoutine());
             }
             catch (Exception ex)
             {
@@ -72,14 +73,30 @@ namespace OutwardEnemiesLevels
             }
         }
 
-        private IEnumerator ScanRoutine()
+        private IEnumerator SceneLoadApplyRoutine()
         {
-            // Initial batched scan (after scene load)
+            // Wait for local character to be available so scene-save UID is known.
+            for (int i = 0; i < 20; i++)
+            {
+                if (SceneLevelPersistenceService.TryGetLocalCharacterUID(out _))
+                    break;
+                yield return new WaitForSeconds(0.25f);
+            }
+
+            SceneLevelPersistenceService.LoadForCurrentCharacterSceneIfNeeded();
+            try { Services.LootIntegration.EnemyLootIntegrationService.SyncCurrentSceneRulesFromSave(); }
+            catch (Exception ex) { LogDebug($"SceneLoadApplyRoutine loot sync error: {ex.Message}"); }
+
             yield return EnemyLevelService.ScanSceneRoutine(12);
             yield return new WaitForSeconds(2f);
             // Rescan for late-spawned enemies.
             yield return EnemyLevelService.ScanSceneRoutine(12);
+
+            // Final safety-net sync (rules for saved entries / upserts from applied enemies).
+            try { Services.LootIntegration.EnemyLootIntegrationService.SyncCurrentSceneRulesFromSave(); }
+            catch (Exception ex) { LogDebug($"SceneLoadApplyRoutine final loot sync error: {ex.Message}"); }
         }
+
 
         public void QueueSceneRefreshApply(string reason)
         {
@@ -259,6 +276,8 @@ namespace OutwardEnemiesLevels
                 if (reroll)
                 {
                     yield return EnemyLevelService.ScanSceneRoutine(12);
+                    // Safety net: ensure rules for saved scene entries are registered after reroll.
+                    try { Services.LootIntegration.EnemyLootIntegrationService.SyncCurrentSceneRulesFromSave(); } catch { }
                 }
                 else
                 {

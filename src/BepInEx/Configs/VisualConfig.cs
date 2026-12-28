@@ -10,6 +10,7 @@ namespace OutwardEnemiesLevels.BepInEx.Configs
         public static ConfigEntry<bool> EnableTint;
         public static ConfigEntry<float> TintIntensityPerLevel;
         public static ConfigEntry<StarAlignmentOption> StarAlignment;
+        public static ConfigEntry<float> StarVerticalOffset;
         public static ConfigEntry<bool> DeepTintScan;
 
         public static void Init(BaseUnityPlugin plugin)
@@ -43,6 +44,12 @@ namespace OutwardEnemiesLevels.BepInEx.Configs
                 "StarAlignment",
                 StarAlignmentOption.Center,
                 "Alignment of level stars on the enemy health bar. Options: Left, Center, Right.");
+
+            StarVerticalOffset = plugin.Config.Bind(
+                "Visuals",
+                "StarVerticalOffset",
+                6f,
+                "Vertical offset (anchored Y) for level stars above the enemy health bar. Increase if stars overlap the bar.");
 
             DeepTintScan = plugin.Config.Bind(
                 "Visuals",

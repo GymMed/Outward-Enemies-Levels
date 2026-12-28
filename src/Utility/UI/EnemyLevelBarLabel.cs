@@ -136,30 +136,40 @@ namespace OutwardEnemiesLevels.Utility.UI
             }
         }
 
+        private static float GetConfiguredVerticalOffset()
+        {
+            try
+            {
+                return VisualConfig.StarVerticalOffset != null ? VisualConfig.StarVerticalOffset.Value : 6f;
+            }
+            catch { return 6f; }
+        }
+
         private void ApplyAlignment(StarAlignmentOption alignment)
         {
             RectTransform rt = transform as RectTransform;
             if (rt != null)
             {
+                float y = GetConfiguredVerticalOffset();
                 switch (alignment)
                 {
                     case StarAlignmentOption.Left:
                         rt.anchorMin = new Vector2(0f, 1f);
                         rt.anchorMax = new Vector2(0f, 1f);
                         rt.pivot = new Vector2(0f, 0f);
-                        rt.anchoredPosition = new Vector2(4f, 6f);
+                        rt.anchoredPosition = new Vector2(4f, y);
                         break;
                     case StarAlignmentOption.Right:
                         rt.anchorMin = new Vector2(1f, 1f);
                         rt.anchorMax = new Vector2(1f, 1f);
                         rt.pivot = new Vector2(1f, 0f);
-                        rt.anchoredPosition = new Vector2(-4f, 6f);
+                        rt.anchoredPosition = new Vector2(-4f, y);
                         break;
                     default:
                         rt.anchorMin = new Vector2(0.5f, 1f);
                         rt.anchorMax = new Vector2(0.5f, 1f);
                         rt.pivot = new Vector2(0.5f, 0f);
-                        rt.anchoredPosition = new Vector2(0f, 6f);
+                        rt.anchoredPosition = new Vector2(0f, y);
                         break;
                 }
             }

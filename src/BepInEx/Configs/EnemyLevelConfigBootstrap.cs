@@ -18,6 +18,7 @@ namespace OutwardEnemiesLevels.BepInEx.Configs
             EventConfig.Init(plugin);
             LiveUpdateConfig.Init(plugin);
             DiagnosticsConfig.Init(plugin);
+            LootDropConfig.Init(plugin);
         }
     }
 }

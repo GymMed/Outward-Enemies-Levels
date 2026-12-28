@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Collections.Generic;
 using OutwardEnemiesLevels.Models;
+using OutwardEnemiesLevels.Services;
 using UnityEngine;
 
 namespace OutwardEnemiesLevels.Utility.Extensions
@@ -45,5 +47,33 @@ namespace OutwardEnemiesLevels.Utility.Extensions
         public readonly Dictionary<int, float> OriginalDamageBase = new Dictionary<int, float>();
         public readonly Dictionary<int, float> OriginalProtectionBase = new Dictionary<int, float>();
         public readonly Dictionary<int, float> OriginalResistanceBase = new Dictionary<int, float>();
+
+        private Coroutine _refreshRoutine;
+
+        private void OnEnable()
+        {
+            if (!Applied || Data == null || Data.Level == 0)
+                return;
+
+            // Reapply visuals when an inactive/far enemy becomes active (skills/FX may initialize on enable).
+            EnemyLevelService.RefreshAppliedVisuals(this);
+
+            if (_refreshRoutine != null)
+            {
+                try { StopCoroutine(_refreshRoutine); } catch { }
+                _refreshRoutine = null;
+            }
+
+            if (isActiveAndEnabled)
+                _refreshRoutine = StartCoroutine(CoDelayedVisualRefresh());
+        }
+
+        private IEnumerator CoDelayedVisualRefresh()
+        {
+            yield return null;
+            yield return new WaitForSeconds(0.25f);
+            _refreshRoutine = null;
+            EnemyLevelService.RefreshAppliedVisuals(this);
+        }
     }
 }

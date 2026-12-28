@@ -145,10 +145,10 @@ namespace OutwardEnemiesLevels.Services
             // Fallback/discovery: include any markers not yet tracked (e.g. after reload).
             if (result.Count == 0)
             {
-                EnemyLevelMarker[] markers = UnityEngine.Object.FindObjectsOfType<EnemyLevelMarker>();
+                List<EnemyLevelMarker> markers = SceneObjectLocator.GetSceneComponents<EnemyLevelMarker>(true);
                 if (markers != null)
                 {
-                    for (int i = 0; i < markers.Length; i++)
+                    for (int i = 0; i < markers.Count; i++)
                     {
                         if (markers[i] != null)
                         {
@@ -189,11 +189,11 @@ namespace OutwardEnemiesLevels.Services
             {
                 SceneLevelPersistenceService.LoadForCurrentCharacterSceneIfNeeded();
 
-                Character[] characters = UnityEngine.Object.FindObjectsOfType<Character>();
+                List<Character> characters = SceneObjectLocator.GetSceneComponents<Character>(true);
                 if (characters == null)
                     return;
 
-                for (int i = 0; i < characters.Length; i++)
+                for (int i = 0; i < characters.Count; i++)
                 {
                     TryApplyToCharacter(characters[i]);
                 }
@@ -208,8 +208,8 @@ namespace OutwardEnemiesLevels.Services
         {
             SceneLevelPersistenceService.LoadForCurrentCharacterSceneIfNeeded();
 
-            Character[] characters = null;
-            try { characters = UnityEngine.Object.FindObjectsOfType<Character>(); }
+            List<Character> characters = null;
+            try { characters = SceneObjectLocator.GetSceneComponents<Character>(true); }
             catch (Exception ex)
             {
                 OutwardEnemiesLevelsPlugin.LogMessage($"EnemyLevelService@ScanSceneRoutine error: {ex.Message}");
@@ -218,7 +218,7 @@ namespace OutwardEnemiesLevels.Services
             if (characters == null) yield break;
             if (batchSize < 1) batchSize = 1;
 
-            for (int i = 0; i < characters.Length; i++)
+            for (int i = 0; i < characters.Count; i++)
             {
                 TryApplyToCharacter(characters[i]);
                 if ((i + 1) % batchSize == 0)
@@ -444,9 +444,9 @@ namespace OutwardEnemiesLevels.Services
                 return null;
             try
             {
-                Character[] chars = UnityEngine.Object.FindObjectsOfType<Character>();
+                List<Character> chars = SceneObjectLocator.GetSceneComponents<Character>(true);
                 if (chars == null) return null;
-                for (int i = 0; i < chars.Length; i++)
+                for (int i = 0; i < chars.Count; i++)
                 {
                     Character c = chars[i];
                     if (c == null) continue;
@@ -488,6 +488,9 @@ namespace OutwardEnemiesLevels.Services
                     marker.AppliedStatsSignature = null;
                     marker.AppliedTintSignature = null;
                 }
+
+                // Remove OLM loot rules for current scene before clearing save (restart enemy levels => restart loot rules).
+                try { LootIntegration.EnemyLootIntegrationService.RemoveRulesForCurrentSceneSave(); } catch { }
 
                 ProcessedInstanceIds.Clear();
                 TrackedMarkers.Clear();
@@ -648,6 +651,8 @@ namespace OutwardEnemiesLevels.Services
             WeaponDamageRemapService.ApplyToCharacter(character, data);
             EnemyBarLevelService.ApplyLevelIndicator(character, data);
             marker.LastApplyTime = Time.realtimeSinceStartup;
+
+            try { LootIntegration.EnemyLootIntegrationService.ApplyForCharacter(character, data); } catch { }
         }
 
         private static string BuildStatsSignature(EnemyLevelData data)
@@ -693,97 +698,102 @@ namespace OutwardEnemiesLevels.Services
                 if (!force && marker != null && string.Equals(marker.AppliedStatsSignature, sig, StringComparison.Ordinal))
                     return;
 
-                int level = data.Level;
-                float healthPct = StatScalingConfig.HealthPercentPerLevel.Value;
-                float maxHealthReduction = StatScalingConfig.MaxHealthReductionPercent != null ? StatScalingConfig.MaxHealthReductionPercent.Value : 75f;
-                float minHealthFlat = StatScalingConfig.MinHealthFlat != null ? StatScalingConfig.MinHealthFlat.Value : 75f;
-                float impactDelta = StatScalingConfig.ImpactResistancePerLevel.Value * level;
-                float maxStabilityReduction = StatScalingConfig.MaxStabilityReduction != null ? StatScalingConfig.MaxStabilityReduction.Value : 15f;
-                if (level < 0)
-                    impactDelta = LevelCalculationService.ClampNegativeDelta(impactDelta, maxStabilityReduction);
-
-                float damagePerLevel = level >= 0
-                    ? StatScalingConfig.DamagePerLevel.Value
-                    : (StatScalingConfig.DamagePerLevelShrink != null ? StatScalingConfig.DamagePerLevelShrink.Value : 0.1f);
-                // Raw per-level points (e.g. 1 => lvl4 gives +4, lvl5 gives +5).
-                float damage = damagePerLevel * Math.Abs(level) * (level >= 0 ? 1f : -1f);
-
-                float protection = StatScalingConfig.DamageProtectionPerLevel.Value * level;
-                float resistance = (StatScalingConfig.DamageResistancePerLevel != null ? StatScalingConfig.DamageResistancePerLevel.Value : 0f) * level;
-                float maxDefenseReduction = StatScalingConfig.MaxDefenseReduction != null ? StatScalingConfig.MaxDefenseReduction.Value : 35f;
-
-                // Under-leveled enemies must not receive bonuses.
-                if (level < 0)
-                {
-                    if (damage > 0f) damage = 0f;
-                    if (protection > 0f) protection = 0f;
-                    if (resistance > 0f) resistance = 0f;
-                    damage = LevelCalculationService.ClampNegativeDelta(damage, maxDefenseReduction);
-                    protection = LevelCalculationService.ClampNegativeDelta(protection, maxDefenseReduction);
-                    resistance = LevelCalculationService.ClampNegativeDelta(resistance, maxDefenseReduction);
-                }
-
                 if (marker != null)
                     CaptureStatBaselines(stats, marker);
 
-                // Max health: apply from original baseline (idempotent).
-                ApplyMaxHealthFromBaseline(stats, character, marker, level, healthPct, maxHealthReduction, minHealthFlat);
-
-                // Impact resistance from original baseline.
-                Stat impactStat = CharacterStatAccessor.GetStat(stats, CharacterStats.StatType.ImpactResistance);
-                if (impactStat == null)
-                    impactStat = CharacterStatAccessor.GetStatByFieldName(stats, "m_impactResistance");
-                if (impactStat != null)
-                {
-                    float baseVal = marker != null && marker.StatBaselinesCaptured ? marker.OriginalImpactResistanceBase : CharacterStatAccessor.GetStatBaseValue(impactStat);
-                    CharacterStatAccessor.SetStatBaseValue(impactStat, baseVal + impactDelta);
-                }
-
-                DamageType.Types element = (DamageType.Types)data.ElementType;
-                bool hasElement = EnemyLevelPolicy.ShouldApplyElementalStats(level, (int)element);
-
-                // Reset elemental deltas to baseline first (idempotent, also clears previous opposite).
-                foreach (DamageType.Types dt in ColorTintService.EligibleElementTypes)
-                {
-                    ApplyElementDeltaFromBaseline(stats, marker, dt, 0f, 0f, 0f);
-                }
-
-                if (hasElement)
-                {
-                    ApplyElementDeltaFromBaseline(stats, marker, element, damage, protection, resistance);
-
-                    if (DamageTypeOppositionService.TryGetOpposite(element, out DamageType.Types opposite))
-                    {
-                        float ratio = StatScalingConfig.OppositeDefensePenaltyRatio != null ? StatScalingConfig.OppositeDefensePenaltyRatio.Value : 0.5f;
-                        float oppResPerLevel = StatScalingConfig.OppositeDamageResistancePerLevel != null ? StatScalingConfig.OppositeDamageResistancePerLevel.Value : 3.5f;
-                        float oppProt = -(Math.Abs(protection) * ratio);
-                        float oppRes = -(Math.Abs(oppResPerLevel) * Math.Abs(level));
-                        if (level < 0)
-                        {
-                            // Under-leveled enemies never receive bonuses, even as opposite-element side effects.
-                            if (oppProt > 0f) oppProt = 0f;
-                            if (oppRes > 0f) oppRes = 0f;
-                        }
-                        oppProt = LevelCalculationService.ClampNegativeDelta(oppProt, maxDefenseReduction);
-                        oppRes = LevelCalculationService.ClampNegativeDelta(oppRes, maxDefenseReduction);
-                        ApplyElementDeltaFromBaseline(stats, marker, opposite, 0f, oppProt, oppRes);
-                    }
-
-                    // Normalize neutral resistances (not assigned, not opposite) toward cap from original baseline.
-                    ApplyNeutralResistanceNormalization(stats, marker, element, level);
-                }
-
-                try { stats.UpdateStats(); } catch { }
+                ApplyStatsLocally(character, data, marker, stats);
 
                 if (marker != null)
                     marker.AppliedStatsSignature = sig;
-
-                OutwardEnemiesLevelsPlugin.LogMessage($"Applied stats uid={GetCharacterUid(character)} lvl={level} elem={(hasElement ? element.ToString() : "None")} hpMult={LevelCalculationService.GetHealthMultiplier(level, healthPct, maxHealthReduction):0.###} dmg={damage:+0.##;-0.##;0} prot={protection:+0.##;-0.##;0} res={resistance:+0.##;-0.##;0} impact={impactDelta:+0.##;-0.##;0}");
             }
             catch (Exception ex)
             {
                 OutwardEnemiesLevelsPlugin.LogMessage($"EnemyLevelService@ApplyStats error uid='{character?.UID}': {ex.Message}");
             }
+        }
+
+        private static void ApplyStatsLocally(Character character, EnemyLevelData data, EnemyLevelMarker marker, CharacterStats stats)
+        {
+            int level = data.Level;
+            float healthPct = StatScalingConfig.HealthPercentPerLevel.Value;
+            float maxHealthReduction = StatScalingConfig.MaxHealthReductionPercent != null ? StatScalingConfig.MaxHealthReductionPercent.Value : 75f;
+            float minHealthFlat = StatScalingConfig.MinHealthFlat != null ? StatScalingConfig.MinHealthFlat.Value : 75f;
+            float impactDelta = StatScalingConfig.ImpactResistancePerLevel.Value * level;
+            float maxStabilityReduction = StatScalingConfig.MaxStabilityReduction != null ? StatScalingConfig.MaxStabilityReduction.Value : 15f;
+            if (level < 0)
+                impactDelta = LevelCalculationService.ClampNegativeDelta(impactDelta, maxStabilityReduction);
+
+            float damagePerLevel = level >= 0
+                ? StatScalingConfig.DamagePerLevel.Value
+                : (StatScalingConfig.DamagePerLevelShrink != null ? StatScalingConfig.DamagePerLevelShrink.Value : 0.1f);
+            // Raw per-level points (e.g. 1 => lvl4 gives +4, lvl5 gives +5).
+            float damage = damagePerLevel * Math.Abs(level) * (level >= 0 ? 1f : -1f);
+
+            float protection = StatScalingConfig.DamageProtectionPerLevel.Value * level;
+            float resistance = (StatScalingConfig.DamageResistancePerLevel != null ? StatScalingConfig.DamageResistancePerLevel.Value : 0f) * level;
+            float maxDefenseReduction = StatScalingConfig.MaxDefenseReduction != null ? StatScalingConfig.MaxDefenseReduction.Value : 35f;
+
+            // Under-leveled enemies must not receive bonuses.
+            if (level < 0)
+            {
+                if (damage > 0f) damage = 0f;
+                if (protection > 0f) protection = 0f;
+                if (resistance > 0f) resistance = 0f;
+                damage = LevelCalculationService.ClampNegativeDelta(damage, maxDefenseReduction);
+                protection = LevelCalculationService.ClampNegativeDelta(protection, maxDefenseReduction);
+                resistance = LevelCalculationService.ClampNegativeDelta(resistance, maxDefenseReduction);
+            }
+
+            // Max health: apply from original baseline (idempotent).
+            ApplyMaxHealthFromBaseline(stats, character, marker, level, healthPct, maxHealthReduction, minHealthFlat);
+
+            // Impact resistance from original baseline.
+            Stat impactStat = CharacterStatAccessor.GetStat(stats, CharacterStats.StatType.ImpactResistance);
+            if (impactStat == null)
+                impactStat = CharacterStatAccessor.GetStatByFieldName(stats, "m_impactResistance");
+            if (impactStat != null)
+            {
+                float baseVal = marker != null && marker.StatBaselinesCaptured ? marker.OriginalImpactResistanceBase : CharacterStatAccessor.GetStatBaseValue(impactStat);
+                CharacterStatAccessor.SetStatBaseValue(impactStat, baseVal + impactDelta);
+            }
+
+            DamageType.Types element = (DamageType.Types)data.ElementType;
+            bool hasElement = EnemyLevelPolicy.ShouldApplyElementalStats(level, (int)element);
+
+            // Reset elemental deltas to baseline first (idempotent, also clears previous opposite).
+            foreach (DamageType.Types dt in ColorTintService.EligibleElementTypes)
+            {
+                ApplyElementDeltaFromBaseline(stats, marker, dt, 0f, 0f, 0f);
+            }
+
+            if (hasElement)
+            {
+                ApplyElementDeltaFromBaseline(stats, marker, element, damage, protection, resistance);
+
+                if (DamageTypeOppositionService.TryGetOpposite(element, out DamageType.Types opposite))
+                {
+                    float ratio = StatScalingConfig.OppositeDefensePenaltyRatio != null ? StatScalingConfig.OppositeDefensePenaltyRatio.Value : 0.5f;
+                    float oppResPerLevel = StatScalingConfig.OppositeDamageResistancePerLevel != null ? StatScalingConfig.OppositeDamageResistancePerLevel.Value : 3.5f;
+                    float oppProt = -(Math.Abs(protection) * ratio);
+                    float oppRes = -(Math.Abs(oppResPerLevel) * Math.Abs(level));
+                    if (level < 0)
+                    {
+                        // Under-leveled enemies never receive bonuses, even as opposite-element side effects.
+                        if (oppProt > 0f) oppProt = 0f;
+                        if (oppRes > 0f) oppRes = 0f;
+                    }
+                    oppProt = LevelCalculationService.ClampNegativeDelta(oppProt, maxDefenseReduction);
+                    oppRes = LevelCalculationService.ClampNegativeDelta(oppRes, maxDefenseReduction);
+                    ApplyElementDeltaFromBaseline(stats, marker, opposite, 0f, oppProt, oppRes);
+                }
+
+                // Normalize neutral resistances (not assigned, not opposite) toward cap from original baseline.
+                ApplyNeutralResistanceNormalization(stats, marker, element, level);
+            }
+
+            try { stats.UpdateStats(); } catch { }
+
+            OutwardEnemiesLevelsPlugin.LogMessage($"Applied stats uid={GetCharacterUid(character)} lvl={level} elem={(hasElement ? element.ToString() : "None")} hpMult={LevelCalculationService.GetHealthMultiplier(level, healthPct, maxHealthReduction):0.###} dmg={damage:+0.##;-0.##;0} prot={protection:+0.##;-0.##;0} res={resistance:+0.##;-0.##;0} impact={impactDelta:+0.##;-0.##;0}");
         }
 
         private static void CaptureStatBaselines(CharacterStats stats, EnemyLevelMarker marker)
@@ -1052,6 +1062,24 @@ namespace OutwardEnemiesLevels.Services
         {
             EnemyLevelMarker marker = character != null ? character.GetComponent<EnemyLevelMarker>() : null;
             ApplyTint(character, data, marker, true);
+        }
+
+        public static void RefreshAppliedVisuals(EnemyLevelMarker marker)
+        {
+            if (marker == null || !marker.Applied || marker.Data == null || marker.Data.Level == 0)
+                return;
+
+            try
+            {
+                Character character = marker.GetComponent<Character>();
+                if (character == null)
+                    return;
+                ApplyTint(character, marker.Data, marker, force: true);
+            }
+            catch (Exception ex)
+            {
+                OutwardEnemiesLevelsPlugin.LogDebug($"EnemyLevelService.RefreshAppliedVisuals error: {ex.Message}");
+            }
         }
 
         public static void ApplyTint(Character character, EnemyLevelData data, EnemyLevelMarker marker, bool force)

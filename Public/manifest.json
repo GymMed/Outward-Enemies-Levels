@@ -4,8 +4,9 @@
 	"website_url": "https://github.com/GymMed/Outward-Enemies-Levels",
 	"description": "Elemental winds sweep through Outward! This enemy level mod introduces elemental adaptations, causing enemies to grow stronger or weaker depending on their elemental affinities. Expect new challenges and rethink your approach to every encounter!",
 	"dependencies": [
-		"GymMed-Mods_Communicator-1.2.0",
+		"BepInEx-BepInExPack_Outward-5.4.19",
 		"sinai-dev-SideLoader-3.8.4",
-		"BepInEx-BepInExPack_Outward-5.4.19"
+		"GymMed-Mods_Communicator-1.2.0",
+		"GymMed-Loot_Manager-0.1.0"
 	]
 }

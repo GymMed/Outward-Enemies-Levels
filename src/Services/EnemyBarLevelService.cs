@@ -130,12 +130,20 @@ namespace OutwardEnemiesLevels.Services
 
         private static void CreateLabelObject(Transform root)
         {
-            GameObject go = new GameObject("EnemyLevelStars", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter), typeof(EnemyLevelBarLabel));
+            GameObject go = new GameObject("EnemyLevelStars", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter), typeof(LayoutElement), typeof(EnemyLevelBarLabel));
             go.transform.SetParent(root, false);
 
             // Put near top of hierarchy (3rd if possible), never last.
             int siblingIndex = Mathf.Min(2, Mathf.Max(0, root.childCount - 1));
             go.transform.SetSiblingIndex(siblingIndex);
+
+            // Overlay only: never let stars affect the bar's layout/damage-indicator positioning.
+            LayoutElement layoutElement = go.GetComponent<LayoutElement>();
+            layoutElement.ignoreLayout = true;
+            layoutElement.minWidth = 0f;
+            layoutElement.minHeight = 0f;
+            layoutElement.flexibleWidth = 0f;
+            layoutElement.flexibleHeight = 0f;
 
             RectTransform rt = go.GetComponent<RectTransform>();
             // Centered above the bar by default (runtime config can change alignment).
