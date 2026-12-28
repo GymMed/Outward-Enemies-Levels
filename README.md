@@ -11,7 +11,7 @@
 		<img src="https://img.shields.io/thunderstore/dt/GymMed/Enemies_Levels" alt="Thunderstore Downloads">
 	</a>
 	<a href="https://github.com/GymMed/Outward-Enemies-Levels/releases/latest">
-		<img src="https://img.shields.io/github/v/release/GymMed/Enemies_Levels" alt="GitHub Release">
+		<img src="https://img.shields.io/thunderstore/v/GymMed/Enemies_Levels" alt="Thunderstore Version">
 	</a>
 	<a href="https://github.com/GymMed/Outward-Mods-Communicator/releases/latest">
 		<img src="https://img.shields.io/badge/Mods_Communicator-v1.2.0-D4BD00" alt="Mods Communicator">
